@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,10 +11,11 @@ import (
 	"os/signal"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
+	"syscall"
 	"unicode"
 
+	"github.com/charmbracelet/x/term"
 	"github.com/devbellator/cli-doctor/internal/doctor"
 )
 
@@ -28,27 +28,21 @@ typescript-doctor [types|lint] Check TypeScript and configured ESLint rules
 rust-doctor [clippy]           Check Rust targets with Clippy
 
 Append --json for machine-readable output. Use --dir PATH to select a project.
+Use --no-interactive for plain text in a terminal.
 The same checks are available as cli-doctor <java|typescript|rust> [check].
 Exit codes: 0 clean, 1 findings, 2 incomplete scan or invalid request.`
 
 type terminal struct {
-	in          *bufio.Reader
+	in          io.Reader
 	out         io.Writer
 	interactive bool
 }
 
 func main() {
-	t := terminal{bufio.NewReader(os.Stdin), os.Stdout, terminalFile(os.Stdin) && terminalFile(os.Stdout)}
+	ci := strings.ToLower(os.Getenv("CI"))
+	t := terminal{os.Stdin, os.Stdout, term.IsTerminal(os.Stdin.Fd()) && term.IsTerminal(os.Stdout.Fd()) &&
+		os.Getenv("TERM") != "dumb" && (ci == "" || ci == "false" || ci == "0")}
 	os.Exit(execute(context.Background(), filepath.Base(os.Args[0]), os.Args[1:], t))
-}
-
-func terminalFile(f *os.File) bool {
-	info, err := f.Stat()
-	if err != nil || info.Mode()&os.ModeCharDevice == 0 {
-		return false
-	}
-	null, err := os.Stat(os.DevNull)
-	return err != nil || !os.SameFile(info, null)
 }
 
 func execute(ctx context.Context, name string, args []string, t terminal) int {
@@ -65,6 +59,8 @@ func execute(ctx context.Context, name string, args []string, t terminal) int {
 	for i := 0; i < len(args); i++ {
 		switch arg := args[i]; arg {
 		case "--json":
+		case "--no-interactive":
+			t.interactive = false
 		case "--dir":
 			i++
 			if i == len(args) || strings.HasPrefix(args[i], "-") {
@@ -90,13 +86,22 @@ func execute(ctx context.Context, name string, args []string, t terminal) int {
 			words = append(words, arg)
 		}
 	}
-	if len(words) == 0 || words[0] == "list" {
+	catalog := len(words) == 0 || words[0] == "list"
+	if !machine && t.interactive && len(words) == 0 {
+		return runUI(ctx, t, dir, nil, "")
+	}
+	if machine || !t.interactive || catalog {
+		var stop context.CancelFunc
+		ctx, stop = signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+		defer stop()
+	}
+	if catalog {
 		if len(words) > 1 {
 			return fail(errors.New("list accepts --json and --dir PATH"))
 		}
 		entries := []doctor.Entry{}
 		for _, def := range doctor.Definitions {
-			e, err := doctor.Discover(dir, def)
+			e, err := doctor.Discover(ctx, dir, def)
 			if err != nil {
 				return fail(err)
 			}
@@ -107,9 +112,6 @@ func execute(ctx context.Context, name string, args []string, t terminal) int {
 				SchemaVersion int            `json:"schemaVersion"`
 				Doctors       []doctor.Entry `json:"doctors"`
 			}{1, entries})
-		}
-		if len(words) == 0 && t.interactive {
-			return pick(ctx, t, entries)
 		}
 		renderCatalog(t.out, entries)
 		return 0
@@ -131,7 +133,10 @@ func execute(ctx context.Context, name string, args []string, t terminal) int {
 	if len(words) > 2 || (check != "" && !slices.Contains(def.Checks, check)) {
 		return fail(fmt.Errorf("%s checks: %s", def.ID, strings.Join(def.Checks, ", ")))
 	}
-	entry, err := doctor.DiscoverProjects(dir, def)
+	if !machine && t.interactive {
+		return runUI(ctx, t, dir, &def, check)
+	}
+	entry, err := doctor.DiscoverProjects(ctx, dir, def)
 	if err != nil {
 		return output(t, machine, doctor.Incomplete(def.ID, check, dir, err))
 	}
@@ -207,52 +212,6 @@ func renderCatalog(w io.Writer, entries []doctor.Entry) {
 	}
 }
 
-func (t terminal) answer(prompt string) (string, bool) {
-	fmt.Fprint(t.out, prompt)
-	line, err := t.in.ReadString('\n')
-	if err != nil && len(line) == 0 {
-		return "", false
-	}
-	return strings.TrimSpace(line), true
-}
-
-func pick(ctx context.Context, t terminal, entries []doctor.Entry) int {
-	type choice struct{ id, root string }
-	var choices []choice
-	fmt.Fprintln(t.out, "CLI Doctor · Choose a project to check")
-	for _, e := range entries {
-		if len(e.Projects) == 0 {
-			fmt.Fprintf(t.out, "  %s — no %s found\n", e.ID, e.ProjectMarker())
-		}
-		for _, p := range e.Projects {
-			choices = append(choices, choice{e.ID, p.Root})
-			fmt.Fprintf(t.out, "  %d. %s — %s\n     %s\n", len(choices), e.ID, e.Description, display(p.Root))
-			if len(p.Missing) > 0 {
-				fmt.Fprintln(t.out, "     Needs "+display(strings.Join(p.Missing, ", ")))
-			}
-		}
-	}
-	if len(choices) == 0 {
-		fmt.Fprintln(t.out, "Open a project directory or pass --dir PATH.")
-		return 2
-	}
-	for {
-		value, ok := t.answer("Choose [1], or q to quit > ")
-		if !ok || value == "q" {
-			return 0
-		}
-		if value == "" {
-			value = "1"
-		}
-		n, err := strconv.Atoi(value)
-		if err == nil && n >= 1 && n <= len(choices) {
-			c := choices[n-1]
-			return runProject(ctx, t, false, c.id, "", c.root)
-		}
-		fmt.Fprintf(t.out, "Choose a number from 1 to %d.\n", len(choices))
-	}
-}
-
 func location(f doctor.Finding) string {
 	s := f.File
 	if f.Line > 0 {
@@ -282,54 +241,24 @@ func runProject(ctx context.Context, t terminal, machine bool, id, check, root s
 	if !machine {
 		fmt.Fprintf(t.out, "Checking %s in %s…\n", id, display(root))
 	}
-	scanContext, stop := signal.NotifyContext(ctx, os.Interrupt)
-	r := doctor.Run(scanContext, id, check, root)
-	interrupted := scanContext.Err() != nil
-	stop()
+	r := doctor.Run(ctx, id, check, root)
 	status := output(t, machine, r)
-	if machine || interrupted || len(r.Findings) == 0 {
-		return status
-	}
-	if !t.interactive {
+	if !machine && ctx.Err() == nil {
 		for _, f := range r.Findings {
 			fmt.Fprintln(t.out)
 			preview(t.out, f)
 		}
-		return status
 	}
-	i := 0
-	for {
-		fmt.Fprintf(t.out, "\nFinding %d of %d\n", i+1, len(r.Findings))
-		preview(t.out, r.Findings[i])
-		cmd, ok := t.answer("Enter next · p previous · f send to Cursor CLI · q quit > ")
-		if !ok || cmd == "q" {
-			return status
-		}
-		switch cmd {
-		case "", "n":
-			if i+1 == len(r.Findings) {
-				return status
-			}
-			i++
-		case "p":
-			if i > 0 {
-				i--
-			}
-		case "f":
-			if err := sendToCursor(ctx, root, r.Findings[i]); err != nil {
-				fmt.Fprintln(t.out, display(err.Error()))
-			}
-		}
-	}
+	return status
 }
 
-func sendToCursor(ctx context.Context, root string, f doctor.Finding) error {
+func cursorCommand(ctx context.Context, root string, f doctor.Finding) (*exec.Cmd, error) {
 	name, err := exec.LookPath("cursor-agent")
 	if err != nil {
 		link, lookup := exec.LookPath("agent")
 		actual, resolve := filepath.EvalSymlinks(link)
 		if lookup != nil || resolve != nil || filepath.Base(actual) != "cursor-agent" {
-			return errors.New("Cursor CLI was not found on PATH. Install Cursor CLI to send this finding.")
+			return nil, errors.New("Cursor CLI was not found on PATH. Install Cursor CLI to send this finding.")
 		}
 		name = link
 	}
@@ -338,8 +267,5 @@ func sendToCursor(ctx context.Context, root string, f doctor.Finding) error {
 	preview(&request, f)
 	cmd := exec.CommandContext(ctx, name, request.String())
 	cmd.Dir = root
-	cmd.Stdin = os.Stdin
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	return cmd.Run()
+	return cmd, nil
 }

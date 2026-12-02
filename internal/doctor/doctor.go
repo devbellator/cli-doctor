@@ -133,6 +133,7 @@ func fileExists(path string) bool {
 
 func capture(ctx context.Context, dir, name string, args ...string) ([]byte, []byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
+	setScanProcessGroup(cmd)
 	cmd.Dir = dir
 	var out, diagnostics bytes.Buffer
 	cmd.Stdout = &out

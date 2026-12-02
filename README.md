@@ -20,7 +20,22 @@ Open your project directory and run the picker.
 cli-doctor
 ```
 
-Choose the number beside your project and press Enter. Each finding shows its location, rule, and explanation, along with the source and suggested fix when available. Press **Enter** for the next finding or **f** to send the displayed finding to an installed Cursor CLI. Review any edits with `git diff` and rerun the doctor.
+Use **↑ ↓** to highlight a project and **Enter** to choose it. In a monorepo, press **/** and type part of a path or language, such as `web` or `java`. Select all checks or a specific check. A project with one check starts immediately.
+
+![CLI Doctor running a JUnit check, opening a rule, and inspecting the flagged assertion](docs/terminal.gif)
+
+Results group findings by rule. Open a rule with **Enter**, then use **← →** to visit its locations. Each location shows the flagged code, explanation, and suggested fix when the checker supplies them. The footer lists the actions for the current screen.
+
+| Key | Action |
+| --- | --- |
+| **↑ ↓** | Move through a list or scroll a finding |
+| **Esc** | Go back, clear a filter, or cancel a running check |
+| **n** | Read scan notes or the reason a check could not finish |
+| **f** | Preview a request for the current finding. Press **Enter** to send it to the installed Cursor CLI. |
+| **r** | Rerun the same checks from the results screen |
+| **q** | Quit and leave the last scan summary in the terminal |
+
+After Cursor returns, use `git diff` to review edits and rerun the checks.
 
 | Command | What it checks | Project requirements |
 | --- | --- | --- |
@@ -32,7 +47,7 @@ The Java doctor bundles the Maven scanner from [JUnit Doctor](https://github.com
 
 ## Use from an agent
 
-Call the doctor directly when you know the project. Each of these commands prints one JSON document and never opens a picker.
+Call the doctor directly when you know the project. Each command writes one JSON document to stdout, including when an agent allocates a terminal.
 
 ```sh
 java-doctor junit --json
@@ -42,7 +57,9 @@ rust-doctor clippy --json
 
 Use `--dir PATH` to target a specific package from a monorepo. For example, `cli-doctor java junit --dir apps/api --json` is equivalent to `java-doctor junit --dir apps/api --json`. To discover supported checks, project roots, and missing prerequisites, run `cli-doctor list --json`.
 
-Reports include `schemaVersion`, `doctor`, `root`, `status`, and `findings`. Each finding has a `check`, `rule`, `severity`, and `message`. Source diagnostics can also provide `file`, one-based `line` and `column`, `source`, and `suggestedFix`. Resolve relative paths against the report’s `root`.
+Reports include `schemaVersion`, `doctor`, `root`, `status`, and a flat `findings` array. Each finding has a `check`, `rule`, `severity`, and `message`. Source diagnostics can also provide `file`, one-based `line` and `column`, `source`, and `suggestedFix`. Resolve relative paths against the report’s `root`.
+
+For plain text, add `--no-interactive`. Piped commands, CI jobs with `CI=true`, and `TERM=dumb` use plain text automatically. Set `NO_COLOR=1` for a monochrome picker.
 
 | Exit | Status | Meaning |
 | --- | --- | --- |
@@ -52,4 +69,4 @@ Reports include `schemaVersion`, `doctor`, `root`, `status`, and `findings`. Eac
 
 ## Development
 
-Use Go 1.22 or newer and run `go test ./...`. To include the TypeScript integration tests, set `CLI_DOCTOR_TEST_NODE_MODULES` to an absolute path to a `node_modules` directory containing TypeScript and ESLint. The release was tested with TypeScript 5.9.3 and ESLint 10.16.0.
+Use Go 1.26 or newer to build from source and run `go test ./...`. To include the TypeScript integration tests, set `CLI_DOCTOR_TEST_NODE_MODULES` to an absolute path to a `node_modules` directory containing TypeScript and ESLint.

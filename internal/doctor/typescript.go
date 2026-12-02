@@ -38,11 +38,11 @@ func runTypeScript(ctx context.Context, root, check string) ([]Finding, []string
 	return result.Findings, result.Notes, nil
 }
 
-func typeScriptRequirements(root string) []string {
+func typeScriptRequirements(parent context.Context, root string) []string {
 	if _, err := exec.LookPath("node"); err != nil {
 		return []string{"Install Node.js and the project's dependencies"}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
 	stdout, stderr, err := capture(ctx, root, "node", "-e", typeScriptScript, root, "requirements")
 	var result struct {

@@ -175,7 +175,7 @@ func TestTypeScriptLintOnlyProjectDoesNotRequireCompiler(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if missing := typeScriptRequirements(root); len(missing) != 0 {
+	if missing := typeScriptRequirements(context.Background(), root); len(missing) != 0 {
 		t.Fatalf("lint-only project should have all prerequisites: %#v", missing)
 	}
 	findings, notes, err := runTypeScript(context.Background(), root, "default")
@@ -198,7 +198,7 @@ func TestTypeScriptNestedProjectUsesWorkspaceLintConfig(t *testing.T) {
 			}
 			workspace := typeScriptFixture(t, files)
 			root := filepath.Join(workspace, "packages", "app")
-			if missing := typeScriptRequirements(root); len(missing) != 0 {
+			if missing := typeScriptRequirements(context.Background(), root); len(missing) != 0 {
 				t.Fatalf("nested project should inherit workspace prerequisites: %#v", missing)
 			}
 			findings, notes, err := runTypeScript(context.Background(), root, "default")

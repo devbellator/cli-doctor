@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -25,7 +24,7 @@ func TestDirectCommandRejectsAmbiguousProjectsAsJSON(t *testing.T) {
 		}
 	}
 	var out bytes.Buffer
-	tty := terminal{bufio.NewReader(strings.NewReader("")), &out, true}
+	tty := terminal{unreadInput{}, &out, true}
 	status := execute(context.Background(), "rust-doctor", []string{"clippy", "--dir", root, "--json"}, tty)
 	var r doctor.Report
 	if err := json.Unmarshal(out.Bytes(), &r); err != nil {
@@ -36,15 +35,19 @@ func TestDirectCommandRejectsAmbiguousProjectsAsJSON(t *testing.T) {
 	}
 }
 
-func TestPickerAndCatalogDoNotRunChecks(t *testing.T) {
+type unreadInput struct{}
+
+func (unreadInput) Read([]byte) (int, error) { panic("a non-interactive command read stdin") }
+
+func TestCatalogDoesNotPromptOrRunChecks(t *testing.T) {
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "pom.xml"), nil, 0644); err != nil {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	tty := terminal{bufio.NewReader(strings.NewReader("q\n")), &out, true}
-	if status := execute(context.Background(), "cli-doctor", []string{"--dir", root}, tty); status != 0 || !strings.Contains(out.String(), "1. java") {
-		t.Fatalf("picker exit %d: %s", status, &out)
+	tty := terminal{unreadInput{}, &out, true}
+	if status := execute(context.Background(), "cli-doctor", []string{"--dir", root, "--no-interactive"}, tty); status != 0 || !strings.Contains(out.String(), "java —") || strings.Contains(out.String(), "\x1b") {
+		t.Fatalf("plain catalog exit %d: %s", status, &out)
 	}
 	out.Reset()
 	if status := execute(context.Background(), "cli-doctor", []string{"list", "--dir", root, "--json"}, tty); status != 0 {

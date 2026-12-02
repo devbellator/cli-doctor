@@ -1,6 +1,7 @@
 package doctor
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,7 +20,7 @@ func TestTypeScriptDiscoveryPreservesWorkspaceAndLintOnlyProjects(t *testing.T) 
 		}
 	}
 	def := Definitions[1]
-	e, err := DiscoverProjects(root, def)
+	e, err := DiscoverProjects(context.Background(), root, def)
 	if err != nil || len(e.Projects) != 2 || e.Projects[0].Root != filepath.Join(root, "app") || e.Projects[1].Root != filepath.Join(root, "standalone") {
 		t.Fatalf("projects %+v, error %v", e, err)
 	}

@@ -1,6 +1,7 @@
 package doctor
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io/fs"
@@ -40,18 +41,21 @@ func hasLintConfig(dir string) bool {
 	return isLintConfig(filepath.Join(dir, "package.json"))
 }
 
-func Discover(start string, def Definition) (Entry, error) {
-	entry, err := DiscoverProjects(start, def)
+func Discover(ctx context.Context, start string, def Definition) (Entry, error) {
+	entry, err := DiscoverProjects(ctx, start, def)
 	if err != nil {
 		return entry, err
 	}
 	for i, project := range entry.Projects {
-		entry.Projects[i].Missing = prerequisites(def.ID, project.Root)
+		if err := ctx.Err(); err != nil {
+			return entry, err
+		}
+		entry.Projects[i].Missing = prerequisites(ctx, def.ID, project.Root)
 	}
-	return entry, nil
+	return entry, ctx.Err()
 }
 
-func prerequisites(id, root string) []string {
+func prerequisites(ctx context.Context, id, root string) []string {
 	missing := []string{}
 	switch id {
 	case "java":
@@ -69,12 +73,12 @@ func prerequisites(id, root string) []string {
 			missing = append(missing, "Clippy (rustup component add clippy)")
 		}
 	case "typescript":
-		missing = append(missing, typeScriptRequirements(root)...)
+		missing = append(missing, typeScriptRequirements(ctx, root)...)
 	}
 	return missing
 }
 
-func DiscoverProjects(start string, def Definition) (Entry, error) {
+func DiscoverProjects(ctx context.Context, start string, def Definition) (Entry, error) {
 	entry := Entry{Definition: def, Projects: []Project{}}
 	root, err := filepath.Abs(start)
 	if err != nil {
@@ -119,6 +123,9 @@ func DiscoverProjects(start string, def Definition) (Entry, error) {
 		}
 	}
 	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		if err != nil {
 			return err
 		}
