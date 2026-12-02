@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-version=v0.2.0
+version=v0.3.0
 base="https://github.com/devbellator/cli-doctor/releases/download/$version"
 fail() { echo "cli-doctor: $*" >&2; exit 1; }
 

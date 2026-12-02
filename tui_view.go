@@ -175,7 +175,8 @@ func (m *uiModel) bodyLines(w, height int) []string {
 			info = append(info, m.wrapped(p.path, w-colWidth-3)...)
 			info = append(info, "")
 			info = append(info, m.wrapped(p.def.Description, w-colWidth-3)...)
-			info = append(info, "", m.paint("2", "Available checks"), strings.Join(p.def.Checks, " · "))
+			info = append(info, "", m.paint("2", "Available checks"))
+			info = append(info, m.wrapped(strings.Join(p.def.Checks, " · "), w-colWidth-3)...)
 			if len(p.project.Missing) > 0 {
 				info = append(info, "", m.paint("33", "Needs"))
 				info = append(info, m.wrapped(strings.Join(p.project.Missing, ", "), w-colWidth-3)...)
@@ -242,6 +243,12 @@ func checkLabel(id, check string) string {
 		return "Java compilation"
 	case "java/junit":
 		return "JUnit test checks"
+	case "java/bugs":
+		return "Common Java bugs"
+	case "java/smells":
+		return "Production code smells"
+	case "java/architecture":
+		return "Package cycles and boundaries"
 	case "typescript/types":
 		return "TypeScript type checks"
 	case "typescript/lint":
@@ -342,6 +349,24 @@ func (m *uiModel) resultLines(w, height int) []string {
 }
 
 func ruleTitle(g ruleGroup) string {
+	switch g.check + "/" + g.rule {
+	case "bugs/BrokenNullCheck":
+		return "Null guard can dereference null"
+	case "bugs/ReturnFromFinallyBlock":
+		return "Return from finally hides the outcome"
+	case "bugs/ComparisonWithNaN":
+		return "Comparison with NaN"
+	case "smells/EmptyCatchBlock":
+		return "Empty exception handler"
+	case "smells/PreserveStackTrace":
+		return "Exception loses its cause"
+	case "smells/CognitiveComplexity":
+		return "Complex control flow"
+	case "architecture/PackageCycle":
+		return "Circular package dependency"
+	case "architecture/ForbiddenDependency":
+		return "Forbidden package dependency"
+	}
 	if g.check == "junit" {
 		switch g.rule {
 		case "DiscardedAssertThat":

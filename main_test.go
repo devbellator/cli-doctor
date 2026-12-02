@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -62,5 +63,9 @@ func TestCatalogDoesNotPromptOrRunChecks(t *testing.T) {
 	}
 	if catalog.SchemaVersion != 1 || len(catalog.Doctors) != 3 || len(catalog.Doctors[0].Projects) != 1 {
 		t.Fatalf("unexpected catalog: %+v", catalog)
+	}
+	java := catalog.Doctors[0]
+	if java.ID != "java" || !slices.Equal(java.Checks, []string{"source", "junit", "bugs", "smells", "architecture"}) {
+		t.Fatalf("unexpected Java checks: %+v", java)
 	}
 }

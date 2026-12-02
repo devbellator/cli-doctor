@@ -23,7 +23,7 @@ var version = "dev"
 
 const usage = `cli-doctor                     Choose a doctor in a terminal
 cli-doctor list --json         Discover doctors and projects
-java-doctor [source|junit]     Compile Java or inspect JUnit tests
+java-doctor [check]            Run Java checks: source, junit, bugs, smells, architecture
 typescript-doctor [types|lint] Check TypeScript and configured ESLint rules
 rust-doctor [clippy]           Check Rust targets with Clippy
 

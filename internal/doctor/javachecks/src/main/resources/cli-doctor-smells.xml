@@ -1,0 +1,9 @@
+<?xml version="1.0"?>
+<ruleset name="Java Doctor smells" xmlns="http://pmd.sourceforge.net/ruleset/2.0.0">
+  <description>Production Java smells reported by CLI Doctor.</description>
+  <rule ref="category/java/errorprone.xml/EmptyCatchBlock">
+    <properties><property name="allowCommentedBlocks" value="true"/></properties>
+  </rule>
+  <rule ref="category/java/bestpractices.xml/PreserveStackTrace"/>
+  <rule ref="category/java/design.xml/CognitiveComplexity"/>
+</ruleset>

@@ -39,18 +39,49 @@ After Cursor returns, use `git diff` to review edits and rerun the checks.
 
 | Command | What it checks | Project requirements |
 | --- | --- | --- |
-| `java-doctor` | Maven compilation and JUnit test sources. Use `java-doctor source` for production compilation or `java-doctor junit` for the JUnit scan. | JDK 17+ compatible with your project and Maven 3.9.9+ or its wrapper |
+| `java-doctor` | Production Java bugs, code smells, package architecture, compilation, and JUnit tests. | JDK 17+ compatible with your project and Maven 3.9.9+ or its wrapper |
 | `typescript-doctor` | The project’s TypeScript types and configured ESLint rules. Select one with `types` or `lint`. | Node.js and the project’s installed compiler or linter |
 | `rust-doctor` | Clippy diagnostics across Cargo targets. At a workspace root it includes every member. | Cargo and Clippy |
 
-The Java doctor bundles the Maven scanner from [JUnit Doctor](https://github.com/devbellator/junit-doctor/tree/40de705f291c4e4be5c480ef054df141d9b505b0). Maven compiles the project and uses the local Maven cache. The TypeScript doctor runs configured checks without emitting build outputs. A composite project that needs referenced build outputs reports an incomplete types check. Rust uses the project’s Cargo configuration and normal build cache.
+The TypeScript doctor runs configured checks without emitting build outputs. A composite project that needs referenced build outputs reports an incomplete types check. Rust uses the project’s Cargo configuration and normal build cache.
+
+## Java checks
+
+In the picker, choose your Maven project and select **All checks** or one row below. From a shell or agent, pass its command ID to `java-doctor`.
+
+| Picker row | Command ID | What you get |
+| --- | --- | --- |
+| Common Java bugs | `bugs` | Broken short-circuit null checks, comparisons with NaN, and returns from `finally` that can hide an exception or replace a result. |
+| Production code smells | `smells` | Empty catch blocks, exceptions wrapped without their cause, and methods or constructors with cognitive complexity of 15 or more. Complexity findings include the measured value and threshold. |
+| Package cycles and boundaries | `architecture` | One example cycle per group of mutually dependent production packages, with the class dependencies along the path. Also checks any forbidden dependencies you configure. |
+| Java compilation | `source` | Compiler errors in production code. |
+| JUnit test checks | `junit` | Findings from the bundled [JUnit Doctor scanner](https://github.com/devbellator/junit-doctor/tree/40de705f291c4e4be5c480ef054df141d9b505b0). |
+
+The Java doctor uses your Maven wrapper or local Maven and downloads scanner dependencies into the normal Maven cache on first use. It compiles the selected Maven modules so PMD can resolve types from libraries and sibling modules. PMD respects the production source roots and compiler includes and excludes. If compilation fails, the doctor recovers the source findings it can. The architecture check reads direct dependencies from production bytecode. These checks skip test sources and generated sources in Maven build directories. For a dependency recorded only in a class signature, the finding identifies the classes and file. A line and source excerpt appear when the bytecode provides a line number.
+
+Package cycles work out of the box. To enforce a project boundary as well, place `.cli-doctor.json` beside the `pom.xml` you select. This example flags dependencies from a `domain` package or its descendants to a `web` package or its descendants. The patterns use [ArchUnit’s package syntax](https://www.archunit.org/userguide/html/000_Index.html#_package_dependency_checks).
+
+```json
+{
+  "java": {
+    "architecture": {
+      "forbiddenDependencies": [
+        { "from": "..domain..", "to": "..web.." }
+      ]
+    }
+  }
+}
+```
 
 ## Use from an agent
 
 Call the doctor directly when you know the project. Each command writes one JSON document to stdout, including when an agent allocates a terminal.
 
 ```sh
-java-doctor junit --json
+java-doctor bugs --json
+java-doctor smells --json
+java-doctor architecture --json
+java-doctor --json
 typescript-doctor types --json
 rust-doctor clippy --json
 ```
@@ -69,4 +100,11 @@ For plain text, add `--no-interactive`. Piped commands, CI jobs with `CI=true`, 
 
 ## Development
 
-Use Go 1.26 or newer to build from source and run `go test ./...`. To include the TypeScript integration tests, set `CLI_DOCTOR_TEST_NODE_MODULES` to an absolute path to a `node_modules` directory containing TypeScript and ESLint.
+Use Go 1.26 or newer to build from source and run `go test ./...`. Set `CLI_DOCTOR_TEST_MAVEN=1` to include the Java integration test, which creates a temporary multi-module project. Set `CLI_DOCTOR_TEST_NODE_MODULES` to an absolute path to a `node_modules` directory containing TypeScript and ESLint to include the TypeScript integration tests.
+
+After changing the production Java scanner, rebuild the JAR embedded in the Go binary before running the tests.
+
+```sh
+mvn -f internal/doctor/javachecks/pom.xml clean package
+cp internal/doctor/javachecks/target/java-checks-maven-plugin-0.1.0.jar internal/doctor/javachecks/
+```

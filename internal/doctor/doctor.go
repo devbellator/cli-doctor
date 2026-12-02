@@ -20,7 +20,7 @@ type Definition struct {
 }
 
 var Definitions = []Definition{
-	{"java", "Compile Java sources and check JUnit tests", "pom.xml", []string{"source", "junit"}, "Project-compatible JDK 17+ and Maven 3.9.9+ or a Maven wrapper"},
+	{"java", "Check Java compilation, JUnit tests, bugs, code smells, and package architecture", "pom.xml", []string{"source", "junit", "bugs", "smells", "architecture"}, "Project-compatible JDK 17+ and Maven 3.9.9+ or a Maven wrapper"},
 	{"typescript", "Check types and configured ESLint rules", "tsconfig.json", []string{"types", "lint"}, "Node.js and the project's installed TypeScript and applicable ESLint packages"},
 	{"rust", "Check Rust targets with Clippy", "Cargo.toml", []string{"clippy"}, "Cargo with the Clippy component"},
 }

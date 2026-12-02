@@ -1,0 +1,11 @@
+<?xml version="1.0"?>
+<ruleset name="Java Doctor bugs" xmlns="http://pmd.sourceforge.net/ruleset/2.0.0">
+  <description>Production Java bugs reported by CLI Doctor.</description>
+  <rule ref="category/java/errorprone.xml/BrokenNullCheck"/>
+  <rule ref="category/java/errorprone.xml/ReturnFromFinallyBlock"/>
+  <rule name="ComparisonWithNaN" language="java" message="Numeric comparison with NaN"
+        class="dev.clidoctor.checks.ComparisonWithNaNRule">
+    <description>Detect comparisons with a floating-point NaN constant.</description>
+    <priority>3</priority>
+  </rule>
+</ruleset>

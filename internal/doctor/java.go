@@ -15,11 +15,13 @@ import (
 	"unicode/utf16"
 )
 
-//go:embed junit/*.jar junit/scanner.pom
-var junitAssets embed.FS
+//go:embed junit/*.jar junit/scanner.pom javachecks/*.jar javachecks/pom.xml
+var javaAssets embed.FS
 
 const junitJar = "junit-doctor-maven-plugin-0.3.0.jar"
 const junitGoal = "dev.junitdoctor:junit-doctor-maven-plugin:0.3.0:scan"
+
+var errNoJUnitSources = errors.New("JUnit Doctor found no Java test sources to check")
 
 func mavenCommand(root string) (string, error) {
 	for dir := root; ; dir = filepath.Dir(dir) {
@@ -34,7 +36,13 @@ func mavenCommand(root string) (string, error) {
 	return exec.LookPath("mvn")
 }
 
+type mavenRun func(...string) ([]byte, error)
+
 func runJava(ctx context.Context, root, check string) ([]Finding, []string, error) {
+	root, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return nil, nil, err
+	}
 	maven, err := mavenCommand(root)
 	if err != nil {
 		return nil, nil, errors.New("install Maven 3.9.9+ or use a project with an executable mvnw")
@@ -53,26 +61,75 @@ func runJava(ctx context.Context, root, check string) ([]Finding, []string, erro
 		}
 		return nil, nil, commandError("Maven compile", err, log)
 	}
-	scratch, err := os.MkdirTemp("", "cli-doctor-junit-")
+	scratch, err := os.MkdirTemp("", "cli-doctor-java-")
 	if err != nil {
 		return nil, nil, err
 	}
 	defer os.RemoveAll(scratch)
-	for _, name := range []string{junitJar, "scanner.pom"} {
-		data, err := junitAssets.ReadFile("junit/" + name)
+	if check == "junit" {
+		return scanJUnit(run, root, scratch)
+	}
+
+	var findings []Finding
+	var notes []string
+	var problems []error
+	productionFiles := 0
+	if err := preparePlugin(run, scratch, "javachecks", productionJar, "pom.xml"); err != nil {
+		problems = append(problems, err)
+	} else {
+		var scanErr error
+		findings, productionFiles, scanErr = scanProduction(ctx, run, root, scratch, check)
+		if scanErr != nil {
+			problems = append(problems, scanErr)
+			var buildErr *architectureBuildError
+			if check == "" && errors.As(scanErr, &buildErr) {
+				return findings, []string{"JUnit scan skipped because the production build did not complete."}, scanErr
+			}
+		} else if productionFiles == 0 && check != "" {
+			problems = append(problems, errNoProduction)
+		}
+	}
+	if check == "" && ctx.Err() == nil {
+		issues, info, err := scanJUnit(run, root, scratch)
+		findings = append(findings, issues...)
+		notes = append(notes, info...)
+		if errors.Is(err, errNoJUnitSources) && productionFiles > 0 {
+			notes = append(notes, "JUnit scan found no Java test sources.")
+		} else if err != nil {
+			problems = append(problems, err)
+		}
+	}
+	return findings, notes, errors.Join(append(problems, ctx.Err())...)
+}
+
+func preparePlugin(run mavenRun, scratch, pluginDir, jar, pom string) error {
+	dir := filepath.Join(scratch, pluginDir)
+	if err := os.Mkdir(dir, 0700); err != nil {
+		return err
+	}
+	for _, name := range []string{jar, pom} {
+		data, err := javaAssets.ReadFile(pluginDir + "/" + name)
 		if err != nil {
-			return nil, nil, err
+			return err
 		}
-		if err = os.WriteFile(filepath.Join(scratch, name), data, 0600); err != nil {
-			return nil, nil, err
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0600); err != nil {
+			return err
 		}
 	}
-	log, err := run("-N", "org.apache.maven.plugins:maven-install-plugin:3.1.4:install-file", "-Dfile="+filepath.Join(scratch, junitJar), "-DpomFile="+filepath.Join(scratch, "scanner.pom"))
+	log, err := run("-N", "org.apache.maven.plugins:maven-install-plugin:3.1.4:install-file",
+		"-Dfile="+filepath.Join(dir, jar), "-DpomFile="+filepath.Join(dir, pom))
 	if err != nil {
-		return nil, nil, commandError("prepare JUnit Doctor", err, log)
+		return commandError("prepare "+jar, err, log)
 	}
-	reports := filepath.Join(scratch, "reports")
-	if err = os.Mkdir(reports, 0700); err != nil {
+	return nil
+}
+
+func scanJUnit(run mavenRun, root, scratch string) ([]Finding, []string, error) {
+	if err := preparePlugin(run, scratch, "junit", junitJar, "scanner.pom"); err != nil {
+		return nil, nil, err
+	}
+	reports := filepath.Join(scratch, "junit-reports")
+	if err := os.Mkdir(reports, 0700); err != nil {
 		return nil, nil, err
 	}
 	log, scanErr := run("test-compile", junitGoal, "-DjunitDoctor.consoleDirectory="+reports, "-DjunitDoctor.previewSource=true")
@@ -180,7 +237,7 @@ func readJUnitReports(root, directory string) ([]Finding, []string, error) {
 		return findings, notes, errors.New("Maven produced no JUnit Doctor reports")
 	}
 	if scanned == 0 {
-		return findings, notes, errors.New("JUnit Doctor found no Java test sources to check")
+		return findings, notes, errNoJUnitSources
 	}
 	if incomplete {
 		return findings, notes, errors.New("JUnit engine selection was unresolved for one or more modules")
